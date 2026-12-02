@@ -14,8 +14,7 @@ use chacha20poly1305::{
     aead::{Aead, Payload},
 };
 use hkdf::Hkdf;
-use rand::RngCore;
-use rand::rngs::OsRng;
+use rand::Rng;
 use sha2::Sha256;
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
@@ -106,7 +105,7 @@ impl MasterSeed {
 /// Generate a fresh 128-bit CSPRNG salt.
 pub fn generate_salt() -> [u8; SALT_LEN] {
     let mut salt = [0u8; SALT_LEN];
-    OsRng.fill_bytes(&mut salt);
+    rand::rng().fill_bytes(&mut salt);
     salt
 }
 
@@ -123,12 +122,12 @@ pub fn constant_time_eq_32(a: &[u8; 32], b: &[u8; 32]) -> bool {
 pub fn aead_encrypt(key: &[u8; KEY_LEN], plaintext: &[u8], aad: &[u8]) -> Result<Vec<u8>> {
     let cipher = XChaCha20Poly1305::new(key.into());
     let mut nonce_bytes = [0u8; XNONCE_LEN];
-    OsRng.fill_bytes(&mut nonce_bytes);
-    let nonce = XNonce::from_slice(&nonce_bytes);
+    rand::rng().fill_bytes(&mut nonce_bytes);
+    let nonce = XNonce::from(nonce_bytes);
 
     let ct = cipher
         .encrypt(
-            nonce,
+            &nonce,
             Payload {
                 msg: plaintext,
                 aad,
@@ -153,10 +152,11 @@ pub fn aead_decrypt(
     }
     let (nonce_bytes, ct) = nonce_and_ciphertext.split_at(XNONCE_LEN);
     let cipher = XChaCha20Poly1305::new(key.into());
-    let nonce = XNonce::from_slice(nonce_bytes);
+    let nonce = XNonce::try_from(nonce_bytes)
+        .map_err(|_| anyhow!("invalid XChaCha20-Poly1305 nonce length"))?;
 
     let pt = cipher
-        .decrypt(nonce, Payload { msg: ct, aad })
+        .decrypt(&nonce, Payload { msg: ct, aad })
         .map_err(|_| anyhow!("XChaCha20-Poly1305 authentication or AAD verification failed"))?;
 
     Ok(DecryptedSecret(pt))
@@ -172,7 +172,7 @@ pub fn seal_two_tier_secret(
     plaintext: &[u8],
 ) -> Result<TwoTierEnvelope> {
     let mut dek = [0u8; KEY_LEN];
-    OsRng.fill_bytes(&mut dek);
+    rand::rng().fill_bytes(&mut dek);
 
     let dek_aad = build_envelope_aad(scope, key_name, "dek");
     let val_aad = build_envelope_aad(scope, key_name, "val");

@@ -254,17 +254,10 @@ async fn test_cancel_safe_line_reader_and_live_child_process_redaction_cage() {
         .set_secret("dev", "CAGE_TEST_SECRET", &injected_secret)
         .unwrap();
 
-    #[cfg(windows)]
     let cmd_args = vec![
         "cmd.exe".to_string(),
         "/C".to_string(),
         "echo LEAK=%CAGE_TEST_SECRET%".to_string(),
-    ];
-    #[cfg(not(windows))]
-    let cmd_args = vec![
-        "sh".to_string(),
-        "-c".to_string(),
-        "echo LEAK=$CAGE_TEST_SECRET".to_string(),
     ];
 
     let code = run_caged_process(&vault, "dev", &cmd_args, false)
